@@ -1,0 +1,14 @@
+command: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+env:
+  - name: SERVING_ENDPOINT
+    valueFrom: agent-endpoint      # recurso de la App: el endpoint del agente, con CAN_QUERY
+  - name: MLFLOW_EXPERIMENT_ID
+    valueFrom: app-experiment      # para guardar el feedback de utilidad en las trazas
+  - name: TIENDA_NOMBRE
+    value: "Mi Tienda Online"      # el nombre que ve el cliente en la interfaz
+  - name: ANALISTAS
+    value: ""                      # emails del equipo interno, separados por comas: reciben rol "analista" (Genie e inventario)
+  # SOLO DEMOSTRACIÓN. Los usuarios de Databricks no son clientes de gold_clientes, así que sus emails no tendrían datos.
+  # Con esta variable, TODOS los que abran la App verán los datos de ese cliente. No la actives en producción.
+  # - name: EMAIL_CLIENTE_DEMO
+  #   value: "cliente@ejemplo.com"

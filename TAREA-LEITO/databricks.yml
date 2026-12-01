@@ -1,0 +1,234 @@
+# databricks.yml -- Databricks Asset Bundle del Proyecto Integrador E-commerce (agente de atención al cliente).
+#
+# PORTABLE: no contiene host, usuario, catálogo, modelo ni tipo de máquina de ningún workspace. El workspace de destino
+# (AWS, Azure o GCP) sale de tu autenticación:   databricks auth login --host <url-de-tu-workspace>
+#
+#   databricks bundle validate -t dev
+#   databricks bundle deploy   -t dev
+#   databricks bundle run despliegue_completo -t dev
+#
+# Un solo job ejecuta los notebooks en orden (02 → 12). Los notebooks, a su vez, descubren catálogo, LLM, embeddings y rutas
+# (ver PORTABILIDAD.md), por eso los parámetros de abajo vienen vacíos = automático.
+
+bundle:
+  name: agente_ecommerce
+
+# Sincroniza el proyecto completo (notebooks, src/, app/ y los PDFs) y deja fuera lo que no hace falta en el workspace.
+sync:
+  exclude:
+    - recursos/**
+    - "**/__pycache__/**"
+    - "*.zip"
+
+variables:
+  catalog:
+    description: Catálogo de Unity Catalog. Vacío = automático (catálogo por defecto del workspace, luego workspace o main).
+    default: ""
+  schema:
+    description: Esquema donde viven tablas, funciones, volume e índice.
+    default: proyecto_ecommerce
+  agent_llm:
+    description: Endpoint del LLM del agente. Vacío = el primero disponible en tu nube y región.
+    default: ""
+  judge_llm:
+    description: Endpoint del LLM juez de la evaluación. Vacío = automático (distinto del agente si es posible).
+    default: ""
+  embedding:
+    description: Endpoint de embeddings para Vector Search. Vacío = automático (prefiere multilingüe).
+    default: ""
+  warehouse_id:
+    description: SQL warehouse para Genie y el agente. Vacío = serverless si hay, o uno disponible, o lo crea.
+    default: ""
+  secret_scope:
+    description: Secret scope donde se guardan las credenciales del service principal del agente.
+    default: proyecto_ecommerce
+  lakebase_project:
+    description: Proyecto de Lakebase Autoscaling (solo si tu región lo tiene; si no, se usa el plan B Delta).
+    default: proyecto-ecommerce
+  lakebase_branch:
+    description: Rama del proyecto de Lakebase.
+    default: production
+  versiones:
+    description: Versiones del agente que registra y evalúa el notebook 10.
+    default: v2,v3,v4
+  email_cliente:
+    description: (Opcional) email del cliente de demostración. Vacío = tu usuario.
+    default: ""
+  # Solo para el target "classic" (workspaces sin serverless). Sin valor por defecto a propósito: el tipo de nodo es distinto en
+  # cada nube y debes elegirlo tú:
+  #   AWS   -> m5d.xlarge  (o i3.xlarge)        Azure -> Standard_DS3_v2        GCP -> n2-standard-4
+  node_type_id:
+    description: Tipo de nodo del job cluster. Solo se usa con el target classic (--var="node_type_id=...").
+  spark_version:
+    description: Databricks Runtime del job cluster (17.3 LTS). Solo se usa con el target classic.
+    default: 17.3.x-scala2.13
+
+resources:
+  jobs:
+    despliegue_completo:
+      name: "Agente e-commerce · despliegue completo"
+      description: >
+        Ejecuta de punta a punta el proyecto: datos, ETL medallion, RAG, funciones de Unity Catalog, Genie, almacén de estado
+        (Lakebase o plan B Delta), evaluación, iteraciones del agente, endpoint + App y gobernanza.
+      max_concurrent_runs: 1
+      queue:
+        enabled: true
+      email_notifications:
+        on_failure:
+          - ${workspace.current_user.userName}
+      tags:
+        proyecto: ecommerce_ywap
+
+      # Los parámetros de job llegan a los notebooks como widgets del MISMO nombre. Los notebooks 09, 10 y 11 definen el catálogo
+      # y el esquema en mayúsculas y en minúsculas (CATALOG/catalog, SCHEMA/schema), por eso se declaran ambos.
+      parameters:
+        - { name: CATALOG, default: "${var.catalog}" }
+        - { name: catalog, default: "${var.catalog}" }
+        - { name: SCHEMA, default: "${var.schema}" }
+        - { name: schema, default: "${var.schema}" }
+        - { name: AGENT_LLM, default: "${var.agent_llm}" }
+        - { name: agent_llm, default: "${var.agent_llm}" }
+        - { name: JUDGE_LLM, default: "${var.judge_llm}" }
+        - { name: EMBEDDING, default: "${var.embedding}" }
+        - { name: warehouse_id, default: "${var.warehouse_id}" }
+        - { name: secret_scope, default: "${var.secret_scope}" }
+        - { name: lakebase_project, default: "${var.lakebase_project}" }
+        - { name: lakebase_branch, default: "${var.lakebase_branch}" }
+        - { name: versiones, default: "${var.versiones}" }
+        - { name: email_cliente, default: "${var.email_cliente}" }
+
+      # Sin configuración de compute en las tareas = serverless. Para workspaces sin serverless usa el target "classic".
+      tasks:
+        # ---- Datos y lakehouse
+        - task_key: setup_datos
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_02_Setup_Datos_Ecommerce.py
+
+        - task_key: etl_medallion
+          depends_on:
+            - task_key: setup_datos
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_03_Proceso_ETL_Medallion_Lakehouse.py
+
+        - task_key: etl_documentos_rag
+          depends_on:
+            - task_key: setup_datos
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_04_Proceso_ETL_Documents_RAG.py
+
+        # ---- Herramientas del agente
+        - task_key: funciones_uc_sql
+          depends_on:
+            - task_key: etl_medallion
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_05_Funciones_UC_SQL.py
+
+        - task_key: funciones_uc_python
+          depends_on:
+            - task_key: etl_medallion
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_06_Funciones_UC_PYTHON.py
+
+        # Genie escribe en config_proyecto_ecommerce, igual que la etapa de parseo del RAG: se serializan para no chocar en Delta.
+        - task_key: genie_mcp
+          depends_on:
+            - task_key: etl_medallion
+            - task_key: etl_documentos_rag
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_07_GENIE_MCP.py
+
+        # ---- Almacén de estado: Lakebase si la región lo tiene; si no, plan B Delta
+        - task_key: lakebase
+          depends_on:
+            - task_key: genie_mcp
+            - task_key: funciones_uc_sql
+            - task_key: funciones_uc_python
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_08_LakeBase.py
+
+        - task_key: lakebase_no_disponible
+          depends_on:
+            - task_key: lakebase
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.lakebase.values.almacen}}"
+            right: delta
+
+        - task_key: almacen_delta
+          depends_on:
+            - task_key: lakebase_no_disponible
+              outcome: "true"
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_08b_Almacen_Delta.py
+
+        # ---- Agente: evaluación e iteraciones
+        # "None failed": corre tanto si 08b se ejecutó como si fue excluida (las tareas excluidas cuentan como exitosas).
+        - task_key: evaluacion_agente
+          run_if: NONE_FAILED
+          depends_on:
+            - task_key: lakebase
+            - task_key: almacen_delta
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_09_Agente_Evaluacion.py
+
+        - task_key: iteraciones_agente
+          depends_on:
+            - task_key: evaluacion_agente
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_10_IteracionesAgente.py
+
+        # ---- Despliegue y gobernanza
+        - task_key: endpoint_y_app
+          depends_on:
+            - task_key: iteraciones_agente
+          notebook_task:
+            notebook_path: "./ProyectoAgenteEcommerce_11_Endpoints - App.py"
+
+        - task_key: gobernanza_monitoreo
+          depends_on:
+            - task_key: endpoint_y_app
+          notebook_task:
+            notebook_path: ./ProyectoAgenteEcommerce_12_Gobernanza_Monitoreo.py
+
+targets:
+  # Desarrollo: recursos con prefijo [dev <usuario>]. El workspace sale de tu autenticación (perfil o DATABRICKS_HOST).
+  dev:
+    mode: development
+    default: true
+
+  # Workspaces SIN serverless: mismo job, pero cada tarea usa un job cluster.
+  #   databricks bundle deploy -t classic --var="node_type_id=Standard_DS3_v2"
+  classic:
+    mode: development
+    resources:
+      jobs:
+        despliegue_completo:
+          job_clusters:
+            - job_cluster_key: principal
+              new_cluster:
+                spark_version: ${var.spark_version}
+                node_type_id: ${var.node_type_id}
+                num_workers: 1
+                data_security_mode: SINGLE_USER     # imprescindible para Unity Catalog en un job cluster
+          tasks:
+            - { task_key: setup_datos, job_cluster_key: principal }
+            - { task_key: etl_medallion, job_cluster_key: principal }
+            - { task_key: etl_documentos_rag, job_cluster_key: principal }
+            - { task_key: funciones_uc_sql, job_cluster_key: principal }
+            - { task_key: funciones_uc_python, job_cluster_key: principal }
+            - { task_key: genie_mcp, job_cluster_key: principal }
+            - { task_key: lakebase, job_cluster_key: principal }
+            - { task_key: almacen_delta, job_cluster_key: principal }
+            - { task_key: evaluacion_agente, job_cluster_key: principal }
+            - { task_key: iteraciones_agente, job_cluster_key: principal }
+            - { task_key: endpoint_y_app, job_cluster_key: principal }
+            - { task_key: gobernanza_monitoreo, job_cluster_key: principal }
+
+  # Producción: carpeta compartida (no depende de un usuario). Revisa permisos y run_as antes de usarla (ver PORTABILIDAD.md).
+  prod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Shared/.bundle/${bundle.name}/${bundle.target}
+    permissions:
+      - level: CAN_MANAGE
+        user_name: ${workspace.current_user.userName}

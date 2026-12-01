@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Asistente de compras</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&family=Nunito+Sans:ital,wght@0,400;0,600;0,700;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    color-scheme: light;
+    --fondo: #F5F8FC;        /* cielo muy claro */
+    --losa: #FFFFFF;
+    --linea: #E1E7F0;
+    --tinta: #14213D;        /* azul marino, no negro */
+    --tenue: #566680;
+    --acento: #2447F5;       /* cobalto: botones, foco, burbuja del usuario */
+    --acento-suave: #E8EDFF;
+    --logro: #11795A;
+    --e-pendiente: #7A4B00; --f-pendiente: #FFF1D6;
+    --e-enviado: #1F4E96;   --f-enviado: #E3EEFF;
+    --e-entregado: #0E6B52; --f-entregado: #DDF5EB;
+    --e-cancelado: #9B1C3C; --f-cancelado: #FBE4EA;
+  }
+  /* Una paleta pastel por categoría: la ilustración usa currentColor sobre el fondo de su categoría. */
+  .c-electronica { background: #E4ECFF; color: #2447F5; }
+  .c-libros      { background: #FFEFD2; color: #B45309; }
+  .c-deportes    { background: #DDF5E6; color: #15803D; }
+  .c-hogar       { background: #FFE5DB; color: #C2410C; }
+  .c-moda        { background: #F0E6FF; color: #7C3AED; }
+  .c-juguetes    { background: #FFF5C2; color: #A16207; }
+  .c-belleza     { background: #FFE2ED; color: #BE185D; }
+  .c-otros       { background: #E7ECF3; color: #475569; }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font-family: "Nunito Sans", system-ui, sans-serif; font-size: 16px; line-height: 1.55; color: var(--tinta);
+         background: var(--fondo); display: grid; grid-template-columns: 280px 1fr; }
+  h1, h2, h3, .marca { font-family: "Outfit", "Nunito Sans", system-ui, sans-serif; }
+  button { font: inherit; cursor: pointer; color: inherit; }
+  :focus-visible { outline: 3px solid var(--acento); outline-offset: 2px; }
+  .oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ---------- miniaturas ilustradas ---------- */
+  .thumb { display: block; overflow: hidden; }
+  .thumb svg { display: block; width: 100%; height: 100%; }
+  .thumb.mini { width: 30px; height: 30px; border-radius: 8px; flex: none; }
+
+  /* ---------- barra lateral ---------- */
+  aside { background: var(--losa); border-right: 1px solid var(--linea); display: flex; flex-direction: column; padding: 22px 16px; gap: 16px; min-height: 0; }
+  .marca { font-weight: 700; font-size: 21px; letter-spacing: -0.01em; display: flex; align-items: center; gap: 10px; line-height: 1.15; }
+  .marca svg { flex: none; }
+  .nueva { background: var(--acento); color: #fff; border: 0; border-radius: 12px; padding: 11px 14px; text-align: left; font-weight: 700; min-height: 44px; }
+  .nueva:hover { background: #1B39D1; }
+  .historial { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; overflow-y: auto; flex: 1; min-height: 0; }
+  .historial button { width: 100%; text-align: left; background: none; border: 0; color: var(--tenue); padding: 9px 10px; border-radius: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .historial button[aria-current="true"] { background: var(--acento-suave); color: var(--acento); font-weight: 700; }
+  .historial button:hover { background: var(--fondo); color: var(--tinta); }
+  .sin-historial { color: var(--tenue); font-size: 14px; padding: 4px 10px; }
+  .perfil { border-top: 1px solid var(--linea); padding-top: 14px; font-size: 14px; color: var(--tenue); overflow-wrap: anywhere; }
+  .perfil strong { display: block; color: var(--tinta); font-weight: 700; }
+  .perfil .rol { display: inline-block; margin-top: 4px; padding: 1px 10px; border-radius: 999px; background: var(--acento-suave); color: var(--acento); font-size: 13px; font-weight: 600; }
+  .demo { margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--f-pendiente); color: var(--e-pendiente); font-size: 13px; }
+
+  .barra-movil { display: none; }
+
+  /* ---------- conversación ---------- */
+  main { display: grid; grid-template-rows: 1fr auto; min-height: 0; min-width: 0; }
+  #conversacion { overflow-y: auto; padding: 32px max(24px, calc((100% - 820px) / 2)); display: flex; flex-direction: column; gap: 24px; }
+
+  /* Inicio: lo memorable de la página son las seis categorías, ilustradas, como vitrinas */
+  .vacio { margin: auto 0; }
+  .vacio h1 { font-size: clamp(30px, 4.6vw, 48px); line-height: 1.04; margin: 0 0 10px; letter-spacing: -0.025em; font-weight: 700; max-width: 18ch; }
+  .vacio > p { color: var(--tenue); margin: 0 0 24px; max-width: 58ch; }
+  .vitrinas { list-style: none; padding: 0; margin: 0 0 26px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+  .vitrinas button { width: 100%; border: 0; border-radius: 16px; padding: 0; text-align: left; background: var(--losa); border: 1px solid var(--linea);
+                     overflow: hidden; display: flex; flex-direction: column; }
+  .vitrinas .thumb { aspect-ratio: 16 / 10; border-radius: 0; padding: 6px 0; }
+  .vitrinas .nombre { padding: 10px 14px 12px; font-weight: 700; font-family: "Outfit", sans-serif; }
+  .vitrinas button:hover:not(:disabled) { border-color: var(--acento); }
+  .vitrinas button:hover:not(:disabled) .nombre { color: var(--acento); }
+  .vitrinas button:disabled { opacity: .55; cursor: default; }
+  .atajos { list-style: none; padding: 0; margin: 0; border-top: 1px solid var(--linea); }
+  .atajos button { width: 100%; display: flex; justify-content: space-between; align-items: baseline; gap: 16px; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--linea); padding: 13px 4px; }
+  .atajos button:hover:not(:disabled) .texto { color: var(--acento); }
+  .atajos button:disabled { opacity: .5; cursor: default; }
+  .atajos .texto { font-weight: 600; }
+  .atajos .tipo { color: var(--tenue); font-size: 14px; white-space: nowrap; }
+
+  .turno-usuario { align-self: flex-end; max-width: 78%; background: var(--acento); color: #fff; padding: 10px 16px; border-radius: 18px 18px 4px 18px; overflow-wrap: anywhere; }
+  .turno-agente { max-width: 100%; min-width: 0; }
+  .pasos { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+  .paso { font-size: 14px; color: var(--tenue); display: flex; align-items: center; gap: 8px; }
+  .paso::before { content: ""; width: 8px; height: 8px; border-radius: 50%; border: 2px solid var(--acento); flex: none; }
+  .paso.listo::before { background: var(--logro); border-color: var(--logro); }
+  .respuesta { overflow-wrap: anywhere; }
+  .respuesta p { margin: 0 0 .7em; } .respuesta p:last-child { margin-bottom: 0; }
+  .respuesta ul, .respuesta ol { margin: 0 0 .7em; padding-left: 1.3em; }
+  .respuesta code { background: var(--losa); border: 1px solid var(--linea); border-radius: 4px; padding: 0 4px; font-size: .9em; }
+  .respuesta.escribiendo { color: var(--tenue); font-style: italic; }
+  .respuesta.error { color: var(--e-cancelado); }
+  .fuentes { margin-top: 8px; font-size: 13px; color: var(--tenue); }
+
+  /* datos que usó el agente */
+  details.datos { margin-top: 10px; border-top: 1px solid var(--linea); padding-top: 8px; font-size: 14px; }
+  details.datos summary { cursor: pointer; color: var(--acento); font-weight: 700; padding: 2px 0; }
+  .tabla-scroll { overflow-x: auto; }
+  table { border-collapse: collapse; margin-top: 8px; font-size: 14px; min-width: 100%; }
+  th, td { border-bottom: 1px solid var(--linea); padding: 8px 14px 8px 0; text-align: left; white-space: nowrap; vertical-align: middle; }
+  th { color: var(--tenue); font-weight: 600; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; padding-right: 0; padding-left: 14px; }
+  .celda-producto { display: flex; align-items: center; gap: 10px; }
+  details.datos pre { overflow-x: auto; font-size: 12.5px; background: var(--losa); border: 1px solid var(--linea); padding: 10px; border-radius: 8px; }
+  .chip { display: inline-block; padding: 1px 10px; border-radius: 999px; font-size: 13px; font-weight: 700; background: var(--linea); color: var(--tinta); }
+  .chip.pendiente { background: var(--f-pendiente); color: var(--e-pendiente); }
+  .chip.enviado { background: var(--f-enviado); color: var(--e-enviado); }
+  .chip.entregado { background: var(--f-entregado); color: var(--e-entregado); }
+  .chip.cancelado { background: var(--f-cancelado); color: var(--e-cancelado); }
+
+  /* estante de productos: tarjetas con la ilustración de su categoría */
+  .estante { list-style: none; padding: 0; margin: 10px 0 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+  .producto { background: var(--losa); border: 1px solid var(--linea); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; }
+  .producto .thumb { aspect-ratio: 4 / 3; padding: 4px 0; }
+  .producto .cuerpo { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 2px; flex: 1; }
+  .producto .nombre { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+  .producto .categoria { color: var(--tenue); font-size: 13px; }
+  .producto .precio { font-family: "Outfit", sans-serif; font-weight: 700; font-size: 21px; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .producto .meta { font-size: 13px; color: var(--tenue); }
+  .producto .hay { color: var(--logro); font-weight: 700; }
+  .producto .agotado { color: var(--e-cancelado); font-weight: 700; }
+  .producto .estrellas { color: #E08A00; letter-spacing: 1px; }
+  .producto .resenas { margin-top: 10px; align-self: flex-start; background: var(--acento-suave); color: var(--acento); border: 0; border-radius: 8px; padding: 6px 12px; font-weight: 700; font-size: 14px; min-height: 36px; }
+  .producto .resenas:hover:not(:disabled) { background: #D8E1FF; }
+  .producto .resenas:disabled { opacity: .5; cursor: default; }
+
+  .opinion { margin-top: 10px; display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--tenue); }
+  .opinion button { background: var(--losa); border: 1px solid var(--linea); border-radius: 8px; padding: 3px 12px; color: var(--tenue); min-height: 32px; }
+  .opinion button[aria-pressed="true"] { border-color: var(--acento); color: var(--acento); font-weight: 700; }
+
+  /* Etiqueta de devolución: se lee como la etiqueta de un paquete */
+  .etiqueta { position: relative; margin-top: 12px; max-width: 460px; background: var(--losa); color: var(--tinta); border: 2px solid var(--tinta); border-radius: 8px; }
+  .etiqueta .cabecera { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 16px; border-bottom: 2px dashed var(--tinta); }
+  .etiqueta .cabecera h3 { margin: 0; font-size: 19px; }
+  .etiqueta .cabecera span { font-size: 13px; color: var(--tenue); }
+  .etiqueta::before, .etiqueta::after { content: ""; position: absolute; top: 52px; width: 18px; height: 18px; border-radius: 50%; background: var(--fondo); border: 2px solid var(--tinta); }
+  .etiqueta::before { left: -11px; } .etiqueta::after { right: -11px; }
+  .etiqueta dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 18px; margin: 0; padding: 16px; }
+  .etiqueta dt { color: var(--tenue); font-size: 14px; }
+  .etiqueta dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+  .etiqueta .texto-plano { padding: 14px 16px; margin: 0; }
+  .etiqueta .barras { display: block; width: calc(100% - 32px); height: 38px; margin: 0 16px 14px; color: var(--tinta); }
+  .etiqueta .acciones { display: flex; gap: 10px; padding: 0 16px 16px; flex-wrap: wrap; }
+  .etiqueta .si { background: var(--acento); color: #fff; border: 0; border-radius: 10px; padding: 11px 20px; font-weight: 700; min-height: 44px; }
+  .etiqueta .no { background: none; border: 1.5px solid var(--linea); border-radius: 10px; padding: 11px 20px; min-height: 44px; }
+  .etiqueta .no:hover { border-color: var(--tinta); }
+  .etiqueta .acciones[hidden] { display: none; }
+  .sello { position: absolute; right: 14px; bottom: 14px; padding: 2px 14px; border: 3px solid currentColor; border-radius: 6px; font-family: "Outfit", sans-serif; font-weight: 700; font-size: 22px; letter-spacing: .04em; transform: rotate(-8deg); background: var(--losa); }
+  .sello.confirmada { color: var(--logro); } .sello.cancelada { color: var(--e-cancelado); }
+  @media (prefers-reduced-motion: no-preference) {
+    .etiqueta { animation: llega .3s ease-out; }
+    .sello { animation: sellar .22s ease-in; }
+    @keyframes llega { from { transform: translateY(8px); opacity: 0; } }
+    @keyframes sellar { from { transform: rotate(-8deg) scale(1.7); opacity: 0; } }
+  }
+
+  /* ---------- caja de texto ---------- */
+  form { padding: 10px max(24px, calc((100% - 820px) / 2)) 22px; }
+  .rapidas { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; }
+  .rapidas::-webkit-scrollbar { display: none; }
+  .rapidas button { flex: none; display: flex; align-items: center; gap: 8px; background: var(--losa); border: 1px solid var(--linea); border-radius: 999px; padding: 4px 14px 4px 4px; font-size: 14px; font-weight: 600; min-height: 38px; }
+  .rapidas button:hover:not(:disabled) { border-color: var(--acento); color: var(--acento); }
+  .rapidas button:disabled { opacity: .5; cursor: default; }
+  .rapidas .thumb.mini { width: 28px; height: 28px; border-radius: 50%; }
+  .caja { display: flex; gap: 10px; align-items: flex-end; background: var(--losa); border: 1px solid var(--linea); border-radius: 18px; padding: 8px 8px 8px 16px; }
+  .caja:focus-within { border-color: var(--acento); box-shadow: 0 0 0 3px var(--acento-suave); }
+  textarea { flex: 1; border: 0; resize: none; background: none; color: var(--tinta); font: inherit; padding: 8px 0; max-height: 160px; }
+  textarea:focus { outline: none; }
+  textarea:disabled { cursor: not-allowed; }
+  .enviar { background: var(--acento); color: #fff; border: 0; border-radius: 12px; padding: 0 22px; min-height: 44px; font-weight: 700; }
+  .enviar:hover:not(:disabled) { background: #1B39D1; }
+  .enviar:disabled { opacity: .5; cursor: default; }
+  .nota { font-size: 13px; color: var(--tenue); margin: 8px 4px 0; }
+
+  @media (max-width: 800px) {
+    body { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+    .barra-movil { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 14px; background: var(--losa); border-bottom: 1px solid var(--linea); }
+    .barra-movil .marca { font-size: 18px; }
+    .barra-movil .acciones-barra { display: flex; gap: 6px; }
+    .barra-movil button { background: none; border: 1px solid var(--linea); border-radius: 8px; padding: 0 12px; min-height: 40px; }
+    aside { display: none; position: fixed; inset: 0 20% 0 0; z-index: 5; box-shadow: 0 0 0 100vmax rgb(20 33 61 / .35); }
+    aside.abierto { display: flex; }
+    main { grid-row: 2; }
+    #conversacion { padding: 20px 16px; }
+    form { padding: 8px 16px 16px; }
+    .turno-usuario { max-width: 90%; }
+    .vitrinas { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .atajos .tipo { display: none; }
+    .estante { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 420px) { .estante { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="barra-movil">
+  <div class="marca"><span class="logo"></span><span class="nombre-tienda">Mi Tienda Online</span></div>
+  <div class="acciones-barra"><button type="button" id="abrir-historial">Historial</button><button type="button" id="nueva-movil">Nueva</button></div>
+</header>
+
+<aside id="lateral">
+  <div class="marca"><span class="logo"></span><span class="nombre-tienda">Mi Tienda Online</span></div>
+  <button class="nueva" id="nueva" type="button">Nueva conversación</button>
+  <ul class="historial" id="historial" aria-label="Conversaciones anteriores"></ul>
+  <div class="perfil" id="perfil">Conectando…</div>
+</aside>
+
+<main>
+  <section id="conversacion" aria-live="polite" aria-busy="false"></section>
+  <form id="formulario">
+    <div class="rapidas" id="rapidas" role="group" aria-label="Buscar por categoría"></div>
+    <div class="caja">
+      <label for="entrada" class="oculto">Mensaje</label>
+      <textarea id="entrada" rows="1" placeholder="Pregunta por tus pedidos, busca un producto o pide una devolución"></textarea>
+      <button class="enviar" id="enviar" type="submit">Enviar</button>
+    </div>
+    <p class="nota">Las respuestas usan tus datos de compra. Verifica los montos importantes en tu comprobante.</p>
+  </form>
+</main>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const conversacion = $("#conversacion"), entrada = $("#entrada"), enviar = $("#enviar");
+let YO = { email: "", rol: "cliente", demo: false, tienda: "Mi Tienda Online" };
+let clave = "", hilos = [], actual = null, ocupado = false;
+
+/* ---------- utilidades de DOM: el texto del agente nunca pasa por innerHTML ---------- */
+function el(tag, props = {}, ...hijos) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "class") n.className = v; else if (k === "text") n.textContent = v;
+    else if (k.startsWith("on")) n[k] = v; else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const h of hijos.flat()) if (h !== null && h !== undefined) n.append(h);
+  return n;
+}
+
+/* ---------- ilustraciones de producto por categoría (SVG propio, sin imágenes externas) ---------- */
+const S = 'fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"';
+const F = 'fill="currentColor" fill-opacity=".2" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"';
+const ILUSTRACIONES = {
+  electronica: `<path d="M30 74V62a30 30 0 0 1 60 0v12" ${S} stroke-width="6"/><rect x="19" y="68" width="22" height="36" rx="11" fill="currentColor"/><rect x="79" y="68" width="22" height="36" rx="11" fill="currentColor"/><rect x="26" y="77" width="8" height="18" rx="4" fill="#fff" fill-opacity=".55"/><rect x="86" y="77" width="8" height="18" rx="4" fill="#fff" fill-opacity=".55"/>`,
+  libros: `<rect x="20" y="78" width="80" height="17" rx="3" ${F}/><rect x="27" y="60" width="66" height="17" rx="3" ${F}/><rect x="33" y="42" width="54" height="17" rx="3" ${F}/><path d="M32 78v17M38 60v17M44 42v17" ${S} stroke-width="3"/><path d="M80 42v-12l6 5 6-5v12" ${S} stroke-width="3.5"/>`,
+  deportes: `<circle cx="60" cy="60" r="37" ${F}/><path d="M60 23v74M23 60h74" ${S} stroke-width="3.5"/><path d="M33 31c14 12 14 46 0 58M87 31c-14 12-14 46 0 58" ${S} stroke-width="3.5"/>`,
+  hogar: `<path d="M42 26h36l12 36H30z" ${F}/><path d="M60 62v32" ${S}/><path d="M42 100h36" ${S} stroke-width="6"/><path d="M60 14v6M26 28l4 4M94 28l-4 4" ${S} stroke-width="3.5"/>`,
+  moda: `<path d="M44 24 18 38l8 19 13-6v47h42V51l13 6 8-19-26-14c-2 8-8 13-16 13s-14-5-16-13z" ${F}/>`,
+  juguetes: `<rect x="20" y="66" width="40" height="34" rx="5" ${F}/><rect x="60" y="66" width="40" height="34" rx="5" ${F}/><rect x="40" y="32" width="40" height="34" rx="5" ${F}/><circle cx="50" cy="44" r="3.5" fill="currentColor"/><circle cx="70" cy="44" r="3.5" fill="currentColor"/><circle cx="40" cy="78" r="3.5" fill="currentColor"/><circle cx="80" cy="78" r="3.5" fill="currentColor"/>`,
+  belleza: `<rect x="40" y="52" width="40" height="48" rx="9" ${F}/><rect x="51" y="34" width="18" height="18" rx="4" fill="currentColor"/><path d="M40 70h40" ${S} stroke-width="3.5"/><path d="M94 28v14M87 35h14" ${S} stroke-width="3.5"/>`,
+  otros: `<path d="M60 22 96 40v40L60 98 24 80V40z" ${F}/><path d="M24 40l36 18 36-18M60 58v40" ${S} stroke-width="3.5"/>`
+};
+const CATEGORIAS = [["electronica", "Electrónica"], ["libros", "Libros"], ["deportes", "Deportes"], ["hogar", "Hogar"], ["moda", "Moda"], ["juguetes", "Juguetes"]];
+function claveCategoria(texto) {
+  const t = String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  if (/electr|tecno|celular|comput|laptop|audio|gamer|gaming|video|camara/.test(t)) return "electronica";
+  if (/libro|lectura|libreria|editorial|papeler/.test(t)) return "libros";
+  if (/deport|fitness|gimnas|outdoor|camping|ciclis|futbol|running/.test(t)) return "deportes";
+  if (/hogar|mueble|cocina|decorac|jardin|electrodom/.test(t)) return "hogar";
+  if (/moda|ropa|calzado|zapat|vestir|accesorio|textil/.test(t)) return "moda";
+  if (/juguet|bebe|nino|infantil/.test(t)) return "juguetes";
+  if (/belleza|cuidado|perfum|salud/.test(t)) return "belleza";
+  return "otros";
+}
+function miniatura(categoria, clase = "") {   // el SVG es una constante nuestra: nunca contiene texto del agente
+  const k = claveCategoria(categoria);
+  const s = el("span", { class: `thumb c-${k} ${clase}`, "aria-hidden": "true" });
+  s.innerHTML = `<svg viewBox="0 0 120 120" focusable="false">${ILUSTRACIONES[k]}</svg>`;
+  return s;
+}
+
+/* Markdown mínimo y seguro: **negrita**, *cursiva*, `código`, listas con - o 1. y párrafos. */
+function inline(texto) {
+  const frag = document.createDocumentFragment();
+  for (const parte of texto.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s][^*]*\*)/g)) {
+    if (!parte) continue;
+    if (parte.startsWith("**") && parte.endsWith("**") && parte.length > 4) frag.append(el("strong", { text: parte.slice(2, -2) }));
+    else if (parte.startsWith("`") && parte.endsWith("`") && parte.length > 2) frag.append(el("code", { text: parte.slice(1, -1) }));
+    else if (parte.startsWith("*") && parte.endsWith("*") && parte.length > 2) frag.append(el("em", { text: parte.slice(1, -1) }));
+    else frag.append(document.createTextNode(parte));
+  }
+  return frag;
+}
+function markdown(texto) {
+  const frag = document.createDocumentFragment();
+  let lista = null, parrafo = [];
+  const cerrarParrafo = () => {
+    if (!parrafo.length) return;
+    const p = el("p"); parrafo.forEach((l, i) => { if (i) p.append(el("br")); p.append(inline(l)); }); frag.append(p); parrafo = [];
+  };
+  for (const linea of String(texto ?? "").split("\n")) {
+    const vineta = linea.match(/^\s*[-*•]\s+(.*)/), numero = linea.match(/^\s*\d+[.)]\s+(.*)/);
+    if (vineta || numero) {
+      cerrarParrafo();
+      const tipo = vineta ? "ul" : "ol";
+      if (!lista || lista.tagName.toLowerCase() !== tipo) { lista = el(tipo); frag.append(lista); }
+      lista.append(el("li", {}, inline((vineta || numero)[1])));
+    } else if (!linea.trim()) { cerrarParrafo(); lista = null; }
+    else { lista = null; parrafo.push(linea.trim()); }
+  }
+  cerrarParrafo();
+  return frag;
+}
+
+/* ---------- formatos ---------- */
+const soles = (v) => { const n = Number(v); return v === "" || v === null || Number.isNaN(n) ? "" : "S/ " + n.toLocaleString("es-PE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+const numero = (v) => { const n = parseFloat(v); return Number.isNaN(n) ? null : n; };
+const fecha = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) ? new Intl.DateTimeFormat("es-PE", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(v + "T00:00:00Z")) : v;
+const MOTIVOS = { producto_defectuoso: "Producto defectuoso", producto_equivocado: "Me enviaron otro producto",
+                  no_cumple_expectativas: "No cumple lo que esperaba", llego_tarde: "Llegó tarde", otro: "Otro motivo" };
+const ETIQUETAS_COLUMNA = { pedido_id: "Pedido", fecha_pedido: "Fecha", estado: "Estado", total: "Total", items: "Productos", producto: "Producto",
+  categoria: "Categoría", cantidad: "Cantidad", precio_unitario: "Precio unitario", subtotal: "Subtotal", precio: "Precio", stock: "Stock",
+  puntaje_promedio: "Puntaje", num_reviews: "Reseñas", nombre: "Nombre", ciudad: "Ciudad", segmento: "Segmento", pedidos_validos: "Pedidos",
+  total_gastado: "Total gastado", ticket_promedio: "Ticket promedio", ultima_compra: "Última compra", categoria_favorita: "Categoría favorita",
+  pct_positivas: "Reseñas positivas", pct_negativas: "Reseñas negativas" };
+const DINERO = new Set(["total", "precio", "precio_unitario", "subtotal", "total_gastado", "ticket_promedio"]);
+const FECHAS = new Set(["fecha_pedido", "ultima_compra"]);
+const PORCENTAJES = new Set(["pct_positivas", "pct_negativas"]);
+const NUMERICAS = new Set([...DINERO, ...PORCENTAJES, "items", "cantidad", "stock", "puntaje_promedio", "num_reviews", "pedidos_validos"]);
+
+function celda(columna, valor, fila, idx) {
+  if (columna === "estado") return el("span", { class: "chip " + valor.toLowerCase(), text: valor });
+  if (columna === "producto" && idx.categoria !== undefined)
+    return el("div", { class: "celda-producto" }, miniatura(fila[idx.categoria], "mini"), document.createTextNode(valor));
+  if (columna === "categoria_favorita") return el("div", { class: "celda-producto" }, miniatura(valor, "mini"), document.createTextNode(valor));
+  if (DINERO.has(columna)) return document.createTextNode(soles(valor));
+  if (FECHAS.has(columna)) return document.createTextNode(fecha(valor));
+  if (PORCENTAJES.has(columna)) return document.createTextNode(valor === "" ? "" : valor + " %");
+  return document.createTextNode(valor);
+}
+
+/* ---------- lo que el agente consultó: estante de productos o tabla ---------- */
+function estante(t) {
+  const idx = Object.fromEntries(t.columnas.map((c, i) => [c, i]));
+  const ul = el("ul", { class: "estante" });
+  for (const f of t.filas) {
+    const nombre = f[idx.producto];
+    const stock = numero(f[idx.stock]), puntaje = numero(f[idx.puntaje_promedio]), resenas = numero(f[idx.num_reviews]) || 0;
+    const estrellas = puntaje === null ? null : "★".repeat(Math.round(puntaje)) + "☆".repeat(5 - Math.round(puntaje));
+    ul.append(el("li", { class: "producto" },
+      miniatura(f[idx.categoria]),
+      el("div", { class: "cuerpo" },
+        el("div", { class: "nombre", text: nombre }),
+        el("div", { class: "categoria", text: f[idx.categoria] }),
+        el("div", { class: "precio", text: soles(f[idx.precio]) }),
+        el("div", { class: "meta" }, stock > 0 ? el("span", { class: "hay", text: stock + " disponibles" }) : el("span", { class: "agotado", text: "Agotado" })),
+        el("div", { class: "meta" }, puntaje === null ? "Sin reseñas"
+           : [el("span", { class: "estrellas", "aria-hidden": "true", text: estrellas }), ` ${puntaje.toFixed(1)} (${resenas})`]),
+        el("button", { class: "resenas", type: "button", text: "Ver reseñas", "aria-label": "Ver reseñas de " + nombre, disabled: ocupado || !!pendiente(),
+                       onclick: () => preguntar(`Muéstrame las reseñas del producto ${nombre}`) }))));
+  }
+  return ul;
+}
+function tabla(t) {
+  const idx = Object.fromEntries(t.columnas.map((c, i) => [c, i]));
+  const visibles = t.columnas.map((c, i) => [c, i]).filter(([c]) => c !== "producto_id" && !(c === "categoria" && idx.producto !== undefined));
+  return el("div", { class: "tabla-scroll" }, el("table", {},
+    el("thead", {}, el("tr", {}, visibles.map(([c]) => el("th", { class: NUMERICAS.has(c) ? "num" : "", text: ETIQUETAS_COLUMNA[c] || c })))),
+    el("tbody", {}, t.filas.map((f) => el("tr", {}, visibles.map(([c, i]) => el("td", { class: NUMERICAS.has(c) ? "num" : "" }, celda(c, f[i], f, idx))))))));
+}
+const TITULOS = { mis_pedidos: "Ver tus pedidos", detalle_pedido: "Ver el detalle del pedido", buscar_productos: "Productos encontrados",
+                  mi_resumen_compras: "Ver tu resumen", reputacion_producto: "Ver las reseñas" };
+function datosTabla(t) {
+  const det = el("details", { class: "datos", open: t.tool === "buscar_productos" });
+  det.append(el("summary", { text: TITULOS[t.tool] || "Ver los datos" }), t.tool === "buscar_productos" ? estante(t) : tabla(t));
+  return det;
+}
+function datosGenie(d) {
+  const det = el("details", { class: "datos" });
+  det.append(el("summary", { text: "Ver los datos que usó Genie" }),
+    el("div", { class: "tabla-scroll" }, el("table", {}, el("thead", {}, el("tr", {}, d.columnas.map((c) => el("th", { text: c })))),
+      el("tbody", {}, d.filas.map((f) => el("tr", {}, f.map((v) => el("td", { text: v ?? "" }))))))),
+    el("pre", { text: d.sql }));
+  return det;
+}
+
+/* ---------- la etiqueta de devolución ---------- */
+function barras(semilla) {
+  let x = 0, d = ""; const digitos = String(semilla).replace(/\D/g, "").padEnd(24, "7");
+  for (let i = 0; i < 40; i++) { const w = 1 + ((+digitos[i % digitos.length] + i) % 4); if (i % 2 === 0) d += `M${x} 0h${w}v10h-${w}z`; x += w + 1; }
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", `0 0 ${x} 10`); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("class", "barras"); svg.setAttribute("aria-hidden", "true");
+  const p = document.createElementNS("http://www.w3.org/2000/svg", "path"); p.setAttribute("d", d); p.setAttribute("fill", "currentColor"); svg.append(p);
+  return svg;
+}
+function etiquetaDevolucion(turno, activa) {
+  const c = turno.confirmacion, d = c.datos;
+  const caja = el("div", { class: "etiqueta", role: "group", "aria-label": "Confirmación de devolución" });
+  caja.append(el("div", { class: "cabecera" }, el("h3", { text: "Etiqueta de devolución" }), d ? el("span", { text: "Pedido " + d.pedido_id }) : null));
+  if (d) {
+    caja.append(el("dl", {}, el("dt", { text: "Pedido" }), el("dd", { text: "N° " + d.pedido_id }), el("dt", { text: "Producto" }), el("dd", { text: "N° " + d.producto_id }),
+      el("dt", { text: "Cantidad" }), el("dd", { text: d.cantidad + (d.cantidad === 1 ? " unidad" : " unidades") }),
+      el("dt", { text: "Motivo" }), el("dd", { text: MOTIVOS[d.motivo] || d.motivo })));
+    caja.append(barras("" + d.pedido_id + d.producto_id + d.cantidad));
+  } else caja.append(el("p", { class: "texto-plano", text: c.texto }));
+  const acciones = el("div", { class: "acciones", hidden: !activa },
+    el("button", { class: "si", type: "button", text: "Confirmar devolución", onclick: () => decidir(turno, "confirmada") }),
+    el("button", { class: "no", type: "button", text: "Cancelar", onclick: () => decidir(turno, "cancelada") }));
+  caja.append(acciones);
+  if (turno.resolucion) caja.append(el("div", { class: "sello " + turno.resolucion, text: turno.resolucion === "confirmada" ? "Confirmada" : "Cancelada" }));
+  return caja;
+}
+function decidir(turno, resolucion) {
+  if (ocupado) return;
+  turno.resolucion = resolucion; guardar();
+  const caja = document.querySelector(`[data-turno="${actual.turnos.indexOf(turno)}"] .etiqueta`);
+  if (caja) { caja.querySelector(".acciones").hidden = true; caja.append(el("div", { class: "sello " + resolucion, text: resolucion === "confirmada" ? "Confirmada" : "Cancelada" })); }
+  actualizarEntrada();
+  resolucion === "confirmada" ? preguntar("Confirmo la devolución.", "aprobar") : preguntar("Cancela la devolución.", "rechazar");
+}
+const pendiente = () => { const t = actual?.turnos[actual.turnos.length - 1]; return t && t.confirmacion && !t.resolucion ? t : null; };
+function actualizarEntrada() {
+  const espera = !!pendiente();
+  entrada.disabled = espera; enviar.disabled = ocupado || espera;
+  entrada.placeholder = espera ? "Confirma o cancela la devolución para continuar" : "Pregunta por tus pedidos, busca un producto o pide una devolución";
+  document.querySelectorAll(".atajos button, .vitrinas button, .rapidas button, .producto .resenas").forEach((b) => (b.disabled = espera || ocupado));
+}
+
+/* ---------- historial (por usuario: en un equipo compartido no se mezclan) ---------- */
+function guardar() { localStorage.setItem(clave, JSON.stringify(hilos.slice(0, 30))); pintarHistorial(); }
+function pintarHistorial() {
+  const ul = $("#historial"); ul.innerHTML = "";
+  if (!hilos.length) { ul.append(el("li", { class: "sin-historial", text: "Aquí verás tus conversaciones." })); return; }
+  for (const h of hilos) ul.append(el("li", {}, el("button", { type: "button", text: h.titulo, "aria-current": h.id === actual?.id ? "true" : null, onclick: () => { abrir(h.id); cerrarLateral(); } })));
+}
+
+const ATAJOS_CLIENTE = [["¿Cuál es el estado de mi último pedido?", "Tus pedidos"],
+  ["Si compro 3 unidades de un producto de S/ 250, ¿cuánto pagaría con mi descuento?", "Un cálculo con tus datos"],
+  ["¿Cuál es la política de devoluciones?", "Políticas de la tienda"],
+  ["Quiero devolver un producto de mi último pedido entregado", "Una devolución, con tu confirmación"]];
+const ATAJOS_ANALISTA = [ATAJOS_CLIENTE[0], ATAJOS_CLIENTE[1],
+  ["¿Qué categoría genera más ingresos?", "Analítica con Genie"], ["¿Qué productos tienen menos de 45 días de cobertura de stock?", "Inventario"]];
+const pedirCategoria = (nombre) => preguntar(`Muéstrame productos de ${nombre} con buenas reseñas`);
+
+function pintarRapidas() {
+  const r = $("#rapidas"); r.replaceChildren();
+  for (const [k, nombre] of CATEGORIAS) r.append(el("button", { type: "button", onclick: () => pedirCategoria(nombre) }, miniatura(nombre, "mini"), nombre));
+}
+function vacio() {
+  conversacion.innerHTML = "";
+  const vitrinas = el("ul", { class: "vitrinas" });
+  for (const [k, nombre] of CATEGORIAS)
+    vitrinas.append(el("li", {}, el("button", { type: "button", "aria-label": "Ver productos de " + nombre, onclick: () => pedirCategoria(nombre) }, miniatura(nombre), el("span", { class: "nombre", text: nombre }))));
+  const atajos = el("ul", { class: "atajos" });
+  for (const [texto, tipo] of YO.rol === "analista" ? ATAJOS_ANALISTA : ATAJOS_CLIENTE)
+    atajos.append(el("li", {}, el("button", { type: "button", onclick: () => preguntar(texto) }, el("span", { class: "texto", text: texto }), el("span", { class: "tipo", text: tipo }))));
+  conversacion.append(el("div", { class: "vacio" }, el("h1", { text: "¿Qué estás buscando hoy?" }),
+    el("p", { text: "Elige una categoría, consulta tus pedidos o pide una devolución. Antes de registrar algo, te pediré que lo confirmes." }), vitrinas, atajos));
+  actualizarEntrada();
+}
+function nueva() { actual = null; vacio(); pintarHistorial(); entrada.focus(); }
+function abrir(id) {
+  actual = hilos.find((h) => h.id === id); conversacion.innerHTML = "";
+  actual.turnos.forEach((t, i) => t.rol === "usuario" ? burbujaUsuario(t.texto) : burbujaGuardada(t, i));
+  pintarHistorial(); actualizarEntrada(); bajar();
+}
+function burbujaUsuario(texto) { conversacion.append(el("div", { class: "turno-usuario", text: texto })); }
+function burbujaGuardada(t, i) {
+  const d = el("div", { class: "turno-agente", "data-turno": i }, el("div", { class: "respuesta" }, markdown(t.texto)));
+  if (t.confirmacion) { d.querySelector(".respuesta").textContent = ""; d.append(etiquetaDevolucion(t, !t.resolucion && i === actual.turnos.length - 1)); }
+  conversacion.append(d);
+}
+function bajar() { conversacion.scrollTop = conversacion.scrollHeight; }
+
+/* ---------- enviar un mensaje y leer la respuesta en streaming ---------- */
+async function preguntar(texto, decision = null) {
+  if (ocupado || !texto.trim() || pendiente()) return;
+  if (!actual) { actual = { id: crypto.randomUUID(), titulo: texto.slice(0, 48), turnos: [] }; hilos.unshift(actual); conversacion.innerHTML = ""; }
+  ocupado = true; entrada.value = ""; entrada.style.height = "auto"; conversacion.setAttribute("aria-busy", "true"); actualizarEntrada();
+  burbujaUsuario(texto); actual.turnos.push({ rol: "usuario", texto });
+
+  const indice = actual.turnos.length;
+  const bloque = el("div", { class: "turno-agente", "data-turno": indice },
+    el("div", { class: "pasos" }), el("div", { class: "respuesta escribiendo", text: "Pensando…" }));
+  conversacion.append(bloque); bajar();
+  const pasos = bloque.querySelector(".pasos"), respuesta = bloque.querySelector(".respuesta");
+  const turno = { rol: "agente", texto: "", confirmacion: null, resolucion: null };
+  let traceId = null;
+
+  const mostrar = (txt, clase = "") => { respuesta.className = "respuesta " + clase; respuesta.replaceChildren(markdown(txt)); };
+  try {
+    const r = await fetch("/api/chat", { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ texto, thread_id: actual.id, decision }) });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const lector = r.body.getReader(), dec = new TextDecoder(); let buffer = "";
+    while (true) {
+      const { value, done } = await lector.read(); if (done) break;
+      buffer += dec.decode(value, { stream: true });
+      const partes = buffer.split("\n\n"); buffer = partes.pop();
+      for (const p of partes) {
+        if (!p.startsWith("data: ")) continue;
+        const e = JSON.parse(p.slice(6));
+        if (e.tipo === "tool") pasos.append(el("span", { class: "paso", "data-id": e.id, text: e.etiqueta }));
+        else if (e.tipo === "resultado") {
+          pasos.querySelector(`[data-id="${e.id}"]`)?.classList.add("listo");
+          if (e.detalle?.fuentes?.length) bloque.append(el("div", { class: "fuentes", text: "Fuentes: " + e.detalle.fuentes.join("; ") }));
+          if (e.detalle?.sql) bloque.append(datosGenie(e.detalle));
+          if (e.detalle?.tabla) bloque.append(datosTabla(e.detalle.tabla));
+        } else if (e.tipo === "mensaje") { turno.texto = e.texto; mostrar(e.texto); }
+        else if (e.tipo === "confirmar") { turno.texto = e.texto; turno.confirmacion = { texto: e.texto, datos: e.datos }; respuesta.replaceChildren(); respuesta.className = "respuesta"; }
+        else if (e.tipo === "traza") traceId = e.trace_id;
+        else if (e.tipo === "error") { turno.texto = e.texto; mostrar(e.texto, "error"); }
+        bajar();
+      }
+    }
+  } catch (error) {
+    turno.texto = "No pude conectar con el asistente. Revisa tu conexión e inténtalo de nuevo.";
+    mostrar(turno.texto, "error");
+  } finally {
+    if (respuesta.classList.contains("escribiendo")) respuesta.replaceChildren();
+    if (turno.confirmacion) bloque.append(etiquetaDevolucion(turno, true));
+    else if (traceId) bloque.append(opinion(traceId));
+    actual.turnos.push(turno); guardar();
+    ocupado = false; conversacion.setAttribute("aria-busy", "false"); actualizarEntrada();
+    if (!entrada.disabled) entrada.focus(); bajar();
+  }
+}
+
+function opinion(traceId) {
+  const si = el("button", { type: "button", "aria-pressed": "false", text: "Sí" }), no = el("button", { type: "button", "aria-pressed": "false", text: "No" });
+  const enviarOpinion = async (util, boton) => {
+    si.setAttribute("aria-pressed", util); no.setAttribute("aria-pressed", !util);
+    try {
+      const r = await fetch("/api/opinion", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ trace_id: traceId, util }) });
+      if (!r.ok) throw new Error();
+      boton.textContent = util ? "Sí, gracias" : "No, gracias";
+    } catch { boton.textContent = "No se pudo enviar"; }
+  };
+  si.onclick = () => enviarOpinion(true, si); no.onclick = () => enviarOpinion(false, no);
+  return el("div", { class: "opinion" }, "¿Te sirvió?", si, no);
+}
+
+/* ---------- arranque ---------- */
+const cerrarLateral = () => $("#lateral").classList.remove("abierto");
+const logo = () => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"); s.setAttribute("width", "32"); s.setAttribute("height", "32"); s.setAttribute("viewBox", "0 0 32 32"); s.setAttribute("aria-hidden", "true");
+  s.innerHTML = '<rect width="32" height="32" rx="9" fill="#2447F5"/><path d="M8 12h16l-1.4 12H9.4z" fill="none" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/><path d="M12.5 14.5V11a3.5 3.5 0 0 1 7 0v3.5" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/>'; return s; };
+document.querySelectorAll(".logo").forEach((n) => n.replaceChildren(logo()));
+
+$("#formulario").onsubmit = (ev) => { ev.preventDefault(); preguntar(entrada.value); };
+entrada.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); preguntar(entrada.value); } });
+entrada.addEventListener("input", () => { entrada.style.height = "auto"; entrada.style.height = Math.min(entrada.scrollHeight, 160) + "px"; });
+$("#nueva").onclick = nueva; $("#nueva-movil").onclick = nueva;
+$("#abrir-historial").onclick = () => $("#lateral").classList.toggle("abierto");
+pintarRapidas();
+
+fetch("/api/yo").then((r) => r.json()).then((u) => { YO = { ...YO, ...u }; }).catch(() => {}).finally(() => {
+  document.title = YO.tienda + ": asistente de compras";
+  document.querySelectorAll(".nombre-tienda").forEach((n) => (n.textContent = YO.tienda));
+  const perfil = $("#perfil"); perfil.replaceChildren(el("strong", { text: YO.email || "Invitado" }), "Sesión iniciada",
+    el("div", {}, el("span", { class: "rol", text: YO.rol === "analista" ? "Equipo interno" : "Cliente" })));
+  if (YO.demo) perfil.append(el("div", { class: "demo", text: "Modo demostración: ves los datos de este cliente, no los de tu usuario." }));
+  clave = "conversaciones:" + (YO.email || "invitado");
+  try { hilos = JSON.parse(localStorage.getItem(clave) || "[]"); } catch { hilos = []; }
+  nueva();
+});
+</script>
+</body>
+</html>

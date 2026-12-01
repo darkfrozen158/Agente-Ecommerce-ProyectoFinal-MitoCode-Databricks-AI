@@ -1,0 +1,273 @@
+{
+  "datasets": [
+    {
+      "name": "ds_metricas",
+      "displayName": "Métricas por versión",
+      "queryLines": [
+        "SELECT version, metrica, valor FROM ( SELECT version, metrica, valor, ROW_NUMBER() OVER (PARTITION BY version, metrica ORDER BY fecha DESC) AS n FROM eval_historial) WHERE n = 1 ORDER BY version, metrica"
+      ],
+      "catalog": "workspace",
+      "schema": "proyecto_ecommerce"
+    },
+    {
+      "name": "ds_categorias",
+      "displayName": "Correctness por categoría",
+      "queryLines": [
+        "SELECT c.version, c.categoria, c.aprobado FROM eval_casos c JOIN (SELECT version, MAX(fecha) AS fecha FROM eval_casos GROUP BY version) u ON c.version = u.version WHERE c.juez = 'correctness'"
+      ],
+      "catalog": "workspace",
+      "schema": "proyecto_ecommerce"
+    }
+  ],
+  "pages": [
+    {
+      "name": "versiones",
+      "displayName": "Versiones del agente",
+      "layout": [
+        {
+          "widget": {
+            "name": "titulo",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Asistente de ecommerce YWAP · calidad por versión\n",
+                "\n",
+                "Mismo examen, mismos jueces: cada versión cambia una sola cosa. v1 UC + RAG · v2 + Genie · v3 + ruteo y memoria · v4 + acciones con confirmación."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "metricas-por-version",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metricas",
+                  "fields": [
+                    {
+                      "name": "metrica",
+                      "expression": "`metrica`"
+                    },
+                    {
+                      "name": "version",
+                      "expression": "`version`"
+                    },
+                    {
+                      "name": "avg(valor)",
+                      "expression": "AVG(`valor`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "mark": {
+                "layout": "group"
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "metrica",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Juez"
+                },
+                "y": {
+                  "fieldName": "avg(valor)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Aprobado (0–1)"
+                },
+                "color": {
+                  "fieldName": "version",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Versión"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Cada juez, por versión"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "categorias",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_categorias",
+                  "fields": [
+                    {
+                      "name": "categoria",
+                      "expression": "`categoria`"
+                    },
+                    {
+                      "name": "version",
+                      "expression": "`version`"
+                    },
+                    {
+                      "name": "avg(aprobado)",
+                      "expression": "AVG(`aprobado`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "mark": {
+                "layout": "group"
+              },
+              "encodings": {
+                "x": {
+                  "fieldName": "categoria",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Categoría"
+                },
+                "y": {
+                  "fieldName": "avg(aprobado)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "Correctness"
+                },
+                "color": {
+                  "fieldName": "version",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "Versión"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Correctness por categoría: dónde mejora cada versión"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 8,
+            "width": 7,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tabla",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metricas",
+                  "fields": [
+                    {
+                      "name": "version",
+                      "expression": "`version`"
+                    },
+                    {
+                      "name": "metrica",
+                      "expression": "`metrica`"
+                    },
+                    {
+                      "name": "valor",
+                      "expression": "`valor`"
+                    }
+                  ],
+                  "disaggregated": true
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "version",
+                    "displayName": "Versión"
+                  },
+                  {
+                    "fieldName": "metrica",
+                    "displayName": "Juez"
+                  },
+                  {
+                    "fieldName": "valor",
+                    "displayName": "Promedio"
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "Detalle"
+              }
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 8,
+            "width": 5,
+            "height": 6
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F7FAFE",
+        "dark": "#0F1A2A"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#14233A"
+      },
+      "fontColor": {
+        "light": "#163254",
+        "dark": "#E6F1FB"
+      },
+      "selectionColor": {
+        "light": "#3B82D4",
+        "dark": "#8ACAFF"
+      },
+      "visualizationColors": [
+        "#BDD4F0",
+        "#3EB1E5",
+        "#3B82D4",
+        "#163254",
+        "#D9A21B",
+        "#2E9E6B"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}
