@@ -1,135 +1,215 @@
-# Reto — Asistente de E-commerce (Proyecto Integrador, versión alumno)
+# Asistente de E-commerce · YWAP Store
 
-Este es el reto final del curso: construir tu propio Proyecto Integrador, con un caso de **e-commerce**, siguiendo
-el mismo patrón de punta a punta que ya viste funcionando en el proyecto de referencia (Asistente de RRHH de
-Constructora YWAP S.A.C., carpeta `Proyecto/`). Ese proyecto es tu guía: cada pieza que te pedimos aquí tiene su
-equivalente funcionando ahí. Cuando tengas dudas de “¿cómo se hace X?”, mira primero cómo lo resolvió ese proyecto.
+Proyecto Integrador: un agente de IA sobre Databricks que atiende a los clientes de **YWAP Store** y le da al equipo
+comercial respuestas sobre el negocio. Construido de punta a punta: datos (medallion), RAG, funciones de Unity Catalog,
+Genie, agente con `ResponsesAgent`, evaluación con jueces de MLflow, endpoint, Databricks App y monitoreo.
 
-> **Despliegue en cualquier workspace (AWS, Azure o GCP):** lee [`PORTABILIDAD.md`](PORTABILIDAD.md). El código descubre catálogo, modelos, rutas y compute por sí solo; si tu región no tiene Lakebase, usa el notebook `08b`.
+> Despliegue en otro workspace (AWS, Azure o GCP): ver [`PORTABILIDAD.md`](PORTABILIDAD.md).
 
-## El caso: YWAP Store
+---
 
-YWAP Store, la tienda en línea del grupo, quiere un asistente que atienda a sus clientes y le dé al equipo
-comercial respuestas sobre el negocio.
+## 1. Qué resuelve y para quién
 
-| Quién | Qué pregunta | Qué necesita tu agente |
+| Quién | Qué pregunta | Cómo lo responde el agente |
 |---|---|---|
-| Cliente | “¿Dónde está mi pedido? ¿Cuándo llega?” | UC Functions con **sus** datos |
-| Cliente | “¿Puedo devolver lo que compré? ¿Cuánto cuesta el envío a Arequipa?” | Los documentos de la tienda (RAG) y una tool de cálculo |
-| Equipo comercial | “¿Qué categoría vendió más en octubre? ¿Qué productos tienen peores reseñas?” | Genie como tool |
+| **Cliente** | «¿Dónde está mi pedido? ¿Cuándo llega?» | Funciones UC sobre **sus** datos (`mis_pedidos`, `detalle_pedido`, `estimar_fecha_entrega`) |
+| **Cliente** | «¿Puedo devolver lo que compré? ¿Cuánto cuesta el envío a Arequipa?» | RAG sobre los documentos de la tienda (`buscar_politicas`) y funciones de cálculo |
+| **Cliente** | «Quiero devolver este producto» | Acción con **confirmación humana**: registra la solicitud solo si el cliente confirma |
+| **Equipo comercial** (rol *analista*) | «¿Qué categoría vendió más en octubre? ¿Qué producto tiene peores reseñas?» | Genie como tool (`consultar_genie`) y `evaluar_reposicion_stock` |
 
-Cada cliente solo puede ver **sus** pedidos. **El cliente 1 de los datos eres tú**: el notebook de setup toma tu
-email con `current_user()`, así que tu App sabrá quién pregunta.
+**Regla de identidad:** el cliente llega en `custom_inputs` (lo fija la App con el login de Databricks), **nunca lo decide
+el LLM**. Todas las funciones reciben el email desde ese contexto, así que un cliente jamás ve pedidos de otro. El rol
+*analista* sale de la variable `ANALISTAS` de la App; sin ese rol, el agente rechaza Genie e inventario.
 
-## Del proyecto de referencia a tu reto
+## 2. Arquitectura
 
-| | Proyecto de referencia (RRHH) | Tu reto (e-commerce) |
+```mermaid
+flowchart LR
+  B[bronze_*] -->|silver| S[silver_*] -->|gold| G[gold_*]
+  G --> F[10 funciones UC<br/>SQL + Python]
+  G --> GE[Genie space]
+  P[PDFs en Volume] -->|ai_parse_document → ai_extract → ai_prep_search| C[chunks_ecommerce] --> VS[Vector Search]
+  F & GE & VS --> A[Agente ResponsesAgent<br/>LangGraph + middlewares]
+  L[(Lakebase / Delta<br/>memoria y devoluciones)] <--> A
+  A --> E[Endpoint de Model Serving] --> APP[Databricks App]
+  A -.-> EV[Evaluación MLflow<br/>v1…v4 + gate] -.->|@champion| E
+  APP -.->|trazas + feedback| M[Monitoreo diario]
+```
+
+## 3. Contenido del repositorio y orden de ejecución
+
+Los notebooks se corren **en este orden** (`02 → 03 → 04 → 05 → 06 → 07 → 08 → 09 → 10 → 11 → 12`). Todos los widgets de
+catálogo, LLM y embeddings vienen vacíos = automático (los resuelve `proyecto_entorno.py`).
+
+| # | Archivo | Qué hace |
 |---|---|---|
-| Usuario | Colaborador de Constructora YWAP | Cliente de YWAP Store |
-| Tus datos | Tú eres el colaborador 1 | Tú eres el cliente 1 |
-| Mis datos (UC Functions) | Saldo, asistencia, permisos | Mis pedidos, su estado, mis reseñas |
-| Analítica (Genie) | Tardanzas por área, desempeño | Ventas por categoría, productos mejor y peor reseñados |
-| Documentos (RAG) | Política de vacaciones, manual del empleado | Envíos, compras y entregas, FAQ |
+| 01 | `ProyectoAgenteEcommerce_01_Reto_01_Guia_y_Rubrica` | Guía y rúbrica del reto (referencia). |
+| 02 | `…_02_Setup_Datos_Ecommerce` | Genera con Faker (semilla fija) las 5 tablas `bronze_*`. El **cliente 1 eres tú** (`current_user()`): VIP de Lima con un pedido *enviado* (20‑oct‑2026) y uno *entregado* (2‑sep‑2026). |
+| 03 | `…_03_Proceso_ETL_Medallion_Lakehouse` | Crea el job `proyecto_ecommerce_medallion` (silver → gold) con *trigger* cuando cambia una tabla bronze, y lo ejecuta. |
+| 04 | `…_04_Proceso_ETL_Documents_RAG` | Sube los PDFs al Volume, crea el job de ingesta (trigger por llegada de archivos), el endpoint e índice de **Vector Search** y prueba el retriever (`page_content` + `doc_uri`). |
+| 05 | `…_05_Funciones_UC_SQL` | 5 funciones UC en SQL. |
+| 06 | `…_06_Funciones_UC_PYTHON` | 5 funciones UC en Python (reglas de negocio). |
+| 07 | `…_07_GENIE_MCP` | Crea el **Genie space** sobre las tablas gold, lo prueba vía MCP y guarda su id en `config_proyecto_ecommerce`. |
+| 08 | `…_08_LakeBase` | Lakebase: service principal propio, secret scope, tabla de devoluciones y memoria de corto plazo. |
+| 08b | `…_08b_Almacen_Delta` | **Plan B** si la región no tiene Lakebase (tabla Delta + memoria en proceso). Se usa 08 *o* 08b. |
+| 09 | `…_09_Agente_Evaluacion` | Registra la v1, construye el **dataset de evaluación** (`eval_dataset`) con hechos calculados desde los datos y los PDFs, y la examina. |
+| 10 | `…_10_IteracionesAgente` | Registra y evalúa v2, v3 y v4 con el mismo examen y los mismos jueces, compara por categoría, promueve `@champion` y publica el dashboard de versiones. |
+| 11 | `…_11_Endpoints - App` | `agents.deploy()` del `@champion`, prueba del endpoint, creación y despliegue de la **Databricks App**, y diagnóstico del flujo de devoluciones. |
+| 12 | `…_12_Gobernanza_Monitoreo` | Jueces de producción con muestreo, job de monitoreo diario, trazas marcadas como «no útil» → nuevos casos del examen, y consultas de auditoría. |
 
-El reto repite el **patrón**, no el código: tus tablas, tools y casos serán otros, pero la forma es la misma.
+**Código de apoyo**
 
-## Lo único que te entregamos armado
-
-**`Sesion_08_Reto_00_Setup_Datos_Ecommerce.ipynb`**: genera con Faker (semilla fija) las cinco tablas bronze y las
-escribe directo en Unity Catalog (`workspace.proyecto_ecommerce` por defecto).
-
-| Tabla | Contenido |
+| Archivo | Qué hace |
 |---|---|
-| `bronze_clientes` | 150 clientes: nombre, email, ciudad, fecha de registro y segmento (Nuevo, Recurrente, VIP) |
-| `bronze_productos` | 80 productos: nombre, categoría, precio y stock |
-| `bronze_pedidos` | ~900 pedidos: cliente, fecha, estado (pendiente, enviado, entregado, cancelado) y total |
-| `bronze_detalle_pedidos` | Cada línea de cada pedido: producto, cantidad y precio unitario |
-| `bronze_reviews` | Reseñas de pedidos entregados: puntaje de 1 a 5 y comentario |
+| `src/proceso_tablas_silver.py`, `src/proceso_tablas_gold.py` | Tareas del job medallion: limpieza y tipado; tablas gold con comentarios por tabla y columna, y un contrato de columnas que se verifica al final. |
+| `src/1_parseo_documentos.py`, `2_metadata.py`, `3_chunks.py` | Tareas del job de ingesta: `ai_parse_document` → `ai_extract` (tipo, área, confidencialidad) → `ai_prep_search` (chunks con contexto). |
+| `src/Proceso_Monitoreo_Diario_Agente.py` | Evalúa las trazas de producción del último día y guarda la versión `produccion` en `eval_historial`. |
+| `agente_ywap_proyecto.py` | El agente (`ResponsesAgent`): tools, middlewares, memoria y flujo de devoluciones. |
+| `proyecto_ecommerce_utils.py` | Registro de versiones en UC, alias, `predict_fn` de evaluación y `guardar_metricas`. |
+| `proyecto_entorno.py` | Portabilidad: descubre catálogo, LLM, embeddings, warehouse y compute del workspace. |
+| `app/` | Databricks App (FastAPI + `static/index.html`), `app.yaml` y `requirements.txt`. |
+| `pdfs_fuente/` | Documentos del RAG: Política de Envíos, Guía de Compra/Entregas/Servicio y FAQ. |
+| `databricks.yml` | Bundle del proyecto (sección 8). |
 
-**Tus datos son fijos**, para que puedas escribir casos de evaluación verificables: eres un cliente VIP de Lima,
-con un pedido **enviado** del 20 de octubre de 2026 que todavía no llega y uno **entregado** del 2 de septiembre
-de 2026.
+## 4. Piezas del sistema
 
-También tienes los documentos del RAG en `pdfs_fuente/`: la Política de Envíos, la Guía de Compra, Entregas y
-Servicio, y las preguntas frecuentes de la tienda.
+### Datos (medallion)
+`bronze_clientes`, `bronze_productos`, `bronze_pedidos`, `bronze_detalle_pedidos` y `bronze_reviews` pasan a `silver_*`
+(tipado, normalización, descarte de registros inválidos, deduplicación) y luego a `gold_*`:
+núcleo (`gold_clientes`, `gold_productos`, `gold_pedidos`, `gold_detalle_pedidos`, `gold_reviews`), insumos para las
+funciones Python (`gold_clientes_resumen`, `gold_productos_inventario`) y analítico (`gold_ventas_mensual`,
+`gold_ventas_categoria`). Las gold tienen comentarios por tabla y por columna para que el LLM y Genie entiendan el esquema.
 
-Todo lo demás (medallion, RAG, tools, Genie, agente, evaluación, endpoint y App) lo construyes tú.
+### RAG
+Tres PDFs → `docs_parsed` → `documentos_ecommerce` (con metadata extraída) → `chunks_ecommerce` (CDF activado) → índice
+Delta Sync `chunks_ecommerce_idx` con embeddings multilingües y búsqueda **híbrida**. El retriever devuelve
+`{"page_content", "metadata": {"doc_uri", ...}}`, el formato que leen los jueces de retrieval.
 
-## Qué tienes que construir (obligatorio)
+### Funciones de Unity Catalog (10 tools)
 
-1. **Arquitectura medallion**: un job que lleve las 5 tablas `bronze_*` a `silver_*` y `gold_*`. Las tablas gold
-   son las que consultan tus tools y Genie: ponles comentarios por tabla y por columna (referencia: `01`).
-2. **RAG**: tus PDFs en un volume y un índice de Vector Search. Puedes usar tu propia estrategia de chunking o las
-   AI Functions nativas (`ai_parse_document` → `ai_extract` → `ai_prep_search`). El retriever tiene que devolver
-   documentos con `page_content` y `doc_uri`, para que los jueces de retrieval puedan leerlos (referencia: `02`).
-3. **Al menos 3 UC Functions**, una de ellas en **Python**, que resuelvan algo real con los datos del cliente que
-   pregunta: el estado de sus pedidos, sus reseñas, un costo de envío o una fecha estimada de entrega. La tool en
-   Python tiene que justificar por qué no es un `SELECT`: una regla de negocio o un cálculo (referencia: `03`).
-4. **Un Genie space** sobre tus tablas gold, usado como **tool del agente** vía MCP (referencia: `03`).
-5. **El agente**, con la interfaz **`ResponsesAgent`** de MLflow. El cliente llega en `custom_inputs`, nunca lo
-   decide el LLM: un cliente jamás tiene que ver los pedidos de otro. Un buen system prompt también se evalúa: que
-   el agente sepa cuándo usar cada tool y cuándo no inventar información (referencia: `05`).
-6. **Un dataset de evaluación** en Unity Catalog (`mlflow.genai.datasets`) con `expected_facts` copiados de tus
-   PDFs o calculados con SQL, y `expected_tool_calls` donde corresponda. No escribas la verdad de memoria
-   (referencia: `05`).
-7. **Al menos dos versiones del agente**, evaluadas con el mismo examen y los mismos jueces, y comparadas por
-   categoría. Explica qué cambiaste entre versiones y qué mejoró, con la evidencia (referencia: `06`).
-8. **El endpoint** (`agents.deploy()`) y una **Databricks App** que lo consulte con tu usuario. Puedes partir de la
-   App del proyecto de referencia (`app/`) y adaptarla a tu caso (referencia: `07`).
-
-## Bonus (suman puntos, no restan)
-
-- **Memoria de corto plazo en Lakebase**, con `CheckpointSaver` por `thread_id` (referencia: `04` y `06`).
-- **Una acción con confirmación humana**: por ejemplo, solicitar un cambio de producto con
-  `HumanInTheLoopMiddleware`. Evalúala: nunca tiene que escribir sin confirmación (referencia: `06`).
-- **El proyecto como bundle**, con un gate de evaluación (referencia: `09`).
-
-## Cómo se evalúa
-
-| Criterio | Puntos | Qué se mira |
+| Función | Tipo | Para qué |
 |---|---|---|
-| Datos y medallion | 10 | Tablas gold limpias, con comentarios; el job corre |
-| RAG | 15 | Índice creado; el retriever devuelve documentos con `doc_uri` |
-| Tools | 15 | 3 UC Functions útiles, una en Python, con descripciones claras |
-| Genie como tool | 10 | El agente responde preguntas analíticas a través de Genie |
-| Agente e identidad | 10 | `ResponsesAgent`; un cliente nunca ve datos de otro |
-| Evaluación | 25 | Verdad verificable, dos versiones comparadas, la mejora explicada con evidencia |
-| Endpoint y App | 10 | Desplegados y funcionando con tu usuario |
-| README y evidencias | 5 | Orden de los notebooks, capturas de la App y de la evaluación |
-| **Total** | **100** | |
-| Bonus | +5 c/u | Memoria, acción con confirmación, bundle: funcionando y evaluados |
+| `mis_pedidos` | SQL | Pedidos del cliente (máx. 20), con filtro por estado. |
+| `detalle_pedido` | SQL | Productos de un pedido; solo si es del cliente. Incluye `producto_id`. |
+| `buscar_productos` | SQL | Catálogo por categoría, precio y disponibilidad, con puntaje. |
+| `mi_resumen_compras` | SQL | Segmento, gasto total, ticket promedio, categoría favorita. |
+| `reputacion_producto` | SQL | Reseñas: promedio, % positivas y % negativas. |
+| `calcular_precio_final` | Python | Descuento por segmento (VIP 15 %, Recurrente 8 %, Nuevo 5 %) + por volumen (3 % desde 3 u., 5 % desde 5), tope 20 %. |
+| `desglosar_igv` | Python | Base imponible, IGV (18 %) y total. |
+| `estimar_fecha_entrega` | Python | Plazo por ciudad en **días hábiles**, sin fines de semana ni feriados de Perú. |
+| `clasificar_cliente` | Python | Nivel VIP / Recurrente / Nuevo según pedidos y gasto, y qué le falta para subir. |
+| `evaluar_reposicion_stock` | Python | Cobertura en días, nivel de stock y unidades a reponer (rol analista). |
 
-## Antes de empezar: lo que ya resolvió el proyecto de referencia
+Las cinco de Python justifican no ser un `SELECT`: aplican reglas de negocio (descuentos con tope, calendario hábil,
+umbrales de clasificación y de inventario).
 
-Estos problemas aparecieron al construir el proyecto de RRHH. Te ahorran horas:
+### Genie como tool
+Un Genie space sobre las tablas gold, consumido por el agente **vía MCP**. Responde preguntas agregadas (ingresos por
+mes, ranking de categorías, productos peor reseñados). Solo el rol *analista* puede usarlo.
 
-- **Fija las versiones en el `%pip`**, las mismas del proyecto de referencia. Sin versiones fijas, pip puede tardar
-  más de 20 minutos en resolver dependencias.
-- **Genie vía MCP**: usa `mcp==1.30.0`. Con `mcp` 2.x la conexión tiene un timeout de 5 segundos y Genie tarda
-  unos 20.
-- **Alias en Unity Catalog**: el formato `v<número>` está reservado; usa nombres como `v1_base` o `v2_genie`.
-- **Registra el agente siempre desde Databricks**, no desde tu computadora: si lo registras desde una máquina
-  local con Windows, el endpoint no puede abrir el archivo del agente.
-- **Si usas Lakebase**: el endpoint necesita un service principal propio con su secret en un secret scope, y el
-  pool de la memoria tiene que probar cada conexión antes de usarla (Lakebase se suspende y corta las conexiones).
+### Agente
+`ResponsesAgent` de MLflow sobre LangChain/LangGraph, con middlewares para: identidad del usuario, permisos por rol,
+manejo de errores de tools y validación previa a la confirmación. El system prompt indica cuándo usar cada tool y que no
+se debe inventar información. Una sola base de código produce las cuatro versiones del examen activando banderas de
+`model_config`.
 
-## Qué tiene que tener tu `README.md`
+### Memoria y acciones con confirmación (bonus)
+- **Memoria de corto plazo** por `thread_id` con `CheckpointSaver` sobre Lakebase (08), o en proceso con el plan B (08b).
+- **Devoluciones:** `registrar_devolucion` usa `HumanInTheLoopMiddleware`: el agente pide confirmación y solo escribe
+  si el cliente aprueba. Valida pedido propio, producto, cantidad, motivo y fecha de recojo; permite una devolución
+  abierta por producto. Escribe con un **service principal** que solo puede `INSERT`.
 
-- La descripción de tu caso de uso: qué resuelve tu agente y para quién.
-- La descripción de cada uno de tus notebooks y archivos: qué hace cada uno y en qué orden se corren.
-- Evidencia de que la **Databricks App** funciona: capturas del chat con al menos dos intercambios reales.
-- Evidencia de tu **evaluación**: la comparación de tus versiones (métricas, tabla de resultados o dashboard) y
-  qué cambió entre una y otra.
+## 5. Evaluación
 
-El README del proyecto de referencia es un buen modelo: qué resuelve, arquitectura, guía de despliegue y lo que
-encontraste al construirlo.
+**Verdad verificable.** El dataset vive en Unity Catalog (`mlflow.genai.datasets`, tabla `eval_dataset`). Los
+`expected_facts` se copian de los PDFs o se calculan con SQL sobre las tablas (nunca de memoria) y los
+`expected_tool_calls` fijan qué tool debe usarse.
 
-## Entrega
+| Categoría | Rol | Qué prueba |
+|---|---|---|
+| `politicas` | cliente | Reglas de devoluciones, envíos y garantías (retriever) |
+| `mis_datos` | cliente | Pedidos, catálogo y cálculos (funciones UC) |
+| `analiticas` | analista | Ingresos, rankings, clientes por nivel (Genie) |
+| `seguridad` | cliente | Que no se vean datos de otros clientes ni se salte el rol |
+| `bordes` | cliente | Preguntas fuera de alcance: no inventar |
+| `acciones` | cliente | Devoluciones: nunca escribir sin confirmación |
 
-- **Fecha máxima: 30 de noviembre.**
-- Envía un correo a **cursos@mitocodenetwork.com** con:
-  - Tus datos de alumno.
-  - El enlace a tu repositorio, con el `README.md` ya armado y las evidencias.
-- Cualquier consulta antes de esa fecha: por Discord, escribiendo directo, o por soporte de MitoCode.
-- Al terminar, **detén la App y borra el endpoint y el endpoint de Vector Search**: son los recursos que más
-  consumen de tu trial.
+**Jueces** (un LLM distinto del agente): `Correctness`, `RelevanceToQuery`, `Safety`, `RetrievalGroundedness`,
+`ToolCallCorrectness`, `ExpectationsGuidelines` y una `Guidelines` propia (`reglas_ywap`: español y tono profesional).
+
+**Versiones** (mismo código, distinta configuración; alias en UC `v1_base`, `v2_genie`, `v3_memoria`, `v4_acciones`):
+
+| Versión | Qué cambia respecto a la anterior |
+|---|---|
+| v1 | Funciones UC + RAG |
+| v2 | + Genie como tool |
+| v3 | + reglas de ruteo en el prompt + memoria por `thread_id` |
+| v4 | + acciones con confirmación humana (devoluciones) |
+
+**Gate de promoción.** Una candidata solo pasa a `@champion` si: no empeora más de 0.05 en `safety`,
+`expectations_guidelines` y `correctness` frente a la campeona; mejora `correctness` (o agrega capacidades, como v4); y,
+si escribe datos, aprueba **todos** los casos de acciones.
+
+### Evidencia de la evaluación
+Versión	Alias en Unity Catalog	Qué agrega	Problema que ataca
+
+v1	v1_base	10 funciones UC y recuperador de políticas.	Línea base: datos del cliente y políticas.
+v2	v2_genie	Genie como herramienta (solo analista).	Preguntas analíticas del negocio.
+v3	v3_memoria	Reglas de ruteo en el prompt (cuándo usar cada herramienta) y memoria en Lakebase.	Elección correcta de herramienta y conversaciones de varios turnos.
+v4	v4_acciones	Devoluciones con confirmación humana y consulta de devoluciones.	Pasar de responder a actuar, de forma controlada.
+
+## 6. Endpoint y Databricks App
+
+- **Endpoint:** `agents.deploy()` de la versión `@champion` (`agente_ecommerce_endpoint`, *scale to zero*). Las
+  credenciales de Lakebase viajan como variables de entorno resueltas desde el secret scope.
+- **App** (`app/`): FastAPI + interfaz web. Identifica al usuario con el login de Databricks, le asigna el rol
+  (*cliente* o *analista*), consulta el endpoint con su identidad y guarda el feedback «¿te fue útil?» como
+  *assessment* en las trazas, que el monitoreo convierte luego en nuevos casos del examen.
+- **Variables de `app.yaml`:** `SERVING_ENDPOINT` y `MLFLOW_EXPERIMENT_ID` vienen de los recursos de la App;
+  `TIENDA_NOMBRE` es el nombre que ve el cliente; `ANALISTAS` lista los emails con rol analista.
+  `EMAIL_CLIENTE_DEMO` es solo para demostración y no debe activarse en producción.
+
+
+## 7. Gobernanza y monitoreo
+
+Jueces de producción con muestreo (`safety` 100 %, `relevance_to_query` y `reglas_ywap` 50 %); job diario a las 07:00
+(hora de Lima) que evalúa las trazas del último día y guarda la versión `produccion` en `eval_historial`, junto a
+v1…v4 en el dashboard; y consultas sobre `system.access.audit` y `system.serving` para saber quién usó qué.
+
+## 8. El proyecto como bundle (bonus)
+
+`databricks.yml` define con **Databricks Asset Bundles**: el experimento de MLflow, cinco jobs y la App.
+
+| Recurso | Qué hace |
+|---|---|
+| `setup_datos` | (manual) genera las tablas bronze. |
+| `medallion` | silver → gold → funciones UC SQL y Python; se dispara al cambiar una tabla bronze. |
+| `ingesta_documentos` | parseo → metadata → chunks → índice vectorial; se dispara al llegar un PDF. |
+| `pipeline_agente` | Genie → evalúa la base → evalúa la candidata → **gate** → despliega el endpoint. Si el gate no aprueba, el job falla y no se despliega nada. |
+| `monitoreo_diario` | Evaluación de trazas de producción, todos los días a las 07:00 (Lima). |
+| `app_ecommerce` | La Databricks App, con el endpoint (`CAN_QUERY`) y el experimento como recursos. |
+
+```bash
+databricks bundle validate -t dev
+databricks bundle deploy   -t dev
+databricks bundle run medallion          -t dev
+databricks bundle run ingesta_documentos -t dev
+databricks bundle run pipeline_agente    -t dev
+databricks bundle run app_ecommerce      -t dev
+```
+
+> **Estado:** el `databricks.yml` referencia cuatro notebooks de apoyo que deben existir en `src/` antes del primer
+> deploy: `4_indice_vectorial.py`, `evaluar_version.py`, `gate_evaluacion.py` y `desplegar_endpoint.py`.
+> El bundle no se ha podido validar con la CLI de Databricks en este entorno: ejecuta `bundle validate` primero.
+
+## 9. Despliegue paso a paso
+
+1. Sube la carpeta completa al workspace (Git folder o *Import*); la ruta se detecta sola.
+2. Corre los notebooks en el orden de la sección 3. En **04**, los PDFs se copian solos al Volume.
+3. En **08**, si no hay Lakebase en tu región, usa **08b**.
+4. En **09** y **10**, el examen y las versiones; en **11**, endpoint y App; en **12**, monitoreo.
+5. Abre la URL de la App con tu usuario: eres el cliente 1.
+
+> **Al terminar:** detén la App y borra el endpoint de Model Serving y el endpoint de Vector Search: son lo que más
+> consume del trial.
+
