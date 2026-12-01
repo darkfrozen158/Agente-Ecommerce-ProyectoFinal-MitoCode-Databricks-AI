@@ -213,13 +213,3 @@ databricks bundle run app_ecommerce      -t dev
 > **Al terminar:** detén la App y borra el endpoint de Model Serving y el endpoint de Vector Search: son lo que más
 > consume del trial.
 
-## 10. Lo que encontré al construirlo
-
-- **Versiones fijas en el `%pip`**: sin ellas, pip puede tardar más de 20 minutos en resolver dependencias.
-- **Genie vía MCP requiere `mcp==1.30.0`**: con `mcp` 2.x la conexión tiene un timeout de 5 s y Genie tarda ~20 s.
-- **Alias en Unity Catalog**: el formato `v<número>` está reservado; por eso `v1_base`, `v2_genie`, etc.
-- **Registrar el agente siempre desde Databricks**, no desde una máquina local con Windows (el endpoint no puede abrir el archivo).
-- **Lakebase**: el endpoint necesita su propio service principal con su secret en un secret scope, y el pool de la
-  memoria debe probar cada conexión antes de usarla (Lakebase se suspende y corta conexiones).
-- **Límites de llamadas (HTTP 429) en el trial**: la evaluación corre un caso y un juez a la vez.
-- **Portabilidad**: nada asume usuario, catálogo, modelo ni nube; ver [`PORTABILIDAD.md`](PORTABILIDAD.md).
